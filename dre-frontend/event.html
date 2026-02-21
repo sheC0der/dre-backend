@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Event Details — DRE Events</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <nav id="mainNav"></nav>
+
+  <div id="eventHeader"></div>
+
+  <div class="container">
+    <div style="display:grid;grid-template-columns:1fr 340px;gap:2rem;align-items:start" id="mainLayout">
+      <!-- Left: Details -->
+      <div>
+        <div class="tab-bar">
+          <button class="tab-btn active" onclick="showTab('details', this)">Details</button>
+          <button class="tab-btn" onclick="showTab('program', this)">Program</button>
+          <button class="tab-btn" onclick="showTab('organisers', this)">Organisers</button>
+        </div>
+
+        <div id="tab-details" class="tab-panel active"></div>
+        <div id="tab-program" class="tab-panel"></div>
+        <div id="tab-organisers" class="tab-panel"></div>
+      </div>
+
+      <!-- Right: Signup card -->
+      <div>
+        <div class="card" id="signupCard" style="position:sticky;top:80px"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script>
+    const eventId = new URLSearchParams(window.location.search).get('id');
+    let eventData = null;
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      renderNav();
+      if (!eventId) { window.location.href = 'index.html'; return; }
+      await loadEvent();
+    });
+
+    async function loadEvent() {
+      try {
+        const res = await api.get(`/events/${eventId}`);
+        eventData = res.data;
+        document.title = `${eventData.name} — DRE Events`;
+        renderEvent();
+      } catch (err) {
+        document.getElementById('mainLayout').innerHTML = `
+          <div class="alert alert-error" style="grid-column:1/-1">
+            Failed to load event: ${err.message}. <a href="index.html">Go back</a>
+          </div>`;
+      }
+    }
+
+    function renderEvent() {
+      const e = eventData;
+      const count = e.attendeeCount ?? 0;
+      const spotsLeft = e.capacity - count;
+      const isFull = count >= e.capacity;
+      const isPast = new Date(e.endDate) < new Date();
+
+      // Header
+      document.getElementById('eventHeader').innerHTML = `
+        <div class="event-detail-header">
+          <div class="container">
+            <div>
+              <div style="margin-bottom:0.75rem">
+                <span class="badge badge-${e.status}">${e.status}</span>
+                ${e.tags?.map(t => `<span style="background:rgba(255,255,255,0.2);color:white;padding:0.2rem 0.5rem;border-radius:99px;font-size:0.75rem;margin-left:0.5rem">${t}</span>`).join('') || ''}
+              </div>
+              <h1 style="font-size:2rem;font-weight:800;margin-bottom:0.5rem">${e.name}</h1>
+              <div style="opacity:0.85;display:flex;flex-direction:column;gap:0.3rem;font-size:0.95rem">
+                <span>📅 ${UI.formatDateTime(e.startDate)} – ${UI.formatDateTime(e.endDate)}</span>
+                <span>📍 ${e.venue.name}, ${e.venue.address}, ${e.venue.city}, ${e.venue.country}</span>
+                <span>👥 ${count} registered · ${isFull ? 'Full (waitlist available)' : `${spotsLeft} spots left`}</span>
+              </div>
+            </div>
+            <div>
+              ${Auth.isAdmin() ? `<a href="create.html?edit=${e._id}" class="btn btn-outline" style="border-color:white;color:white">✏️ Edit Event</a>` : ''}
+            </div>
+          </div>
+        </div>`;
+
+      // Details tab
+      document.getElementById('tab-details').innerHTML = `
+        <div class="card">
+          <div class="card-header"><strong>About This Event</strong></div>
+          <div class="card-body">
+            <p style="line-height:1.8;color:var(--gray-600)">${e.description}</p>
+            ${e.venue.mapLink ? `<a href="${e.venue.mapLink}" target="_blank" class="btn btn-ghost btn-sm" style="margin-top:1rem">🗺️ View on Map</a>` : ''}
+          </div>
+        </div>`;
+
+      // Program tab
+      if (e.program?.length) {
+        document.getElementById('tab-program').innerHTML = `
+          <div class="card">
+            <div class="card-header"><strong>Event Program</strong></div>
+            <div class="card-body" style="padding:0">
+              ${e.program.map(p => `
+                <div class="program-item" style="padding:1rem 1.5rem">
+                  <div class="program-time">${p.time}</div>
+                  <div class="program-content">
+                    <div class="program-title">${p.title}</div>
+                    ${p.speaker ? `<div class="program-speaker">🎤 ${p.speaker}</div>` : ''}
+                    ${p.description ? `<div style="font-size:0.85rem;color:var(--gray-400);margin-top:0.25rem">${p.description}</div>` : ''}
+                  </div>
+                </div>`).join('')}
+            </div>
+          </div>`;
+      } else {
+        document.getElementById('tab-program').innerHTML = '<div class="alert alert-info">Program details coming soon.</div>';
+      }
+
+      // Organisers tab
+      if (e.organisers?.length) {
+        document.getElementById('tab-organisers').innerHTML = `
+          <div class="card">
+            <div class="card-header"><strong>Organisers</strong></div>
+            <div class="card-body" style="display:flex;flex-direction:column;gap:1rem">
+              ${e.organisers.map(o => `
+                <div style="display:flex;align-items:center;gap:1rem">
+                  <div style="width:40px;height:40px;border-radius:50%;background:var(--primary-light);display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--primary)">
+                    ${o.name.charAt(0)}
+                  </div>
+                  <div>
+                    <div style="font-weight:600">${o.name}</div>
+                    <div style="font-size:0.85rem;color:var(--gray-400)">${o.role} · ${o.email}</div>
+                  </div>
+                </div>`).join('')}
+            </div>
+          </div>`;
+      } else {
+        document.getElementById('tab-organisers').innerHTML = '<div class="alert alert-info">No organiser information available.</div>';
+      }
+
+      // Signup card
+      renderSignupCard(isFull, isPast);
+    }
+
+    function renderSignupCard(isFull, isPast) {
+      const card = document.getElementById('signupCard');
+
+      if (!Auth.isLoggedIn()) {
+        card.innerHTML = `
+          <div class="card-body" style="text-align:center;padding:2rem">
+            <div style="font-size:2.5rem;margin-bottom:1rem">🔐</div>
+            <h3 style="margin-bottom:0.5rem">Sign in to Register</h3>
+            <p style="color:var(--gray-400);font-size:0.9rem;margin-bottom:1.5rem">You need an account to sign up for events</p>
+            <a href="login.html?redirect=event.html%3Fid%3D${eventId}" class="btn btn-primary btn-full">Login</a>
+            <a href="register.html" class="btn btn-outline btn-full" style="margin-top:0.75rem">Create Account</a>
+          </div>`;
+        return;
+      }
+
+      if (isPast || eventData.status === 'cancelled') {
+        card.innerHTML = `
+          <div class="card-body" style="text-align:center;padding:2rem">
+            <div style="font-size:2.5rem;margin-bottom:1rem">${eventData.status === 'cancelled' ? '🚫' : '⏰'}</div>
+            <h3>${eventData.status === 'cancelled' ? 'Event Cancelled' : 'Event Has Ended'}</h3>
+            <p style="color:var(--gray-400);font-size:0.9rem;margin-top:0.5rem">Registration is closed</p>
+          </div>`;
+        return;
+      }
+
+      const user = Auth.getUser();
+
+      card.innerHTML = `
+        <div class="card-header">
+          <strong>${isFull ? '⚠️ Join Waitlist' : '✅ Register for This Event'}</strong>
+        </div>
+        <div class="card-body">
+          ${isFull ? '<div class="alert alert-warning" style="margin-bottom:1rem">This event is full. Join the waitlist and you\'ll be notified if a spot opens.</div>' : ''}
+          <div id="signupMsg"></div>
+
+          <div style="background:var(--gray-50);border-radius:8px;padding:0.85rem 1rem;margin-bottom:1.25rem;font-size:0.875rem;color:var(--gray-600);border:1px solid var(--gray-200)">
+            <div style="font-weight:600;margin-bottom:0.2rem">Registering as:</div>
+            <div>👤 ${user.firstName} ${user.lastName}</div>
+            <div>✉️ ${user.email}</div>
+          </div>
+
+          <div class="form-group">
+            <label for="signupPhone">Phone Number <span style="color:var(--gray-400);font-weight:400">(optional)</span></label>
+            <input type="tel" id="signupPhone" class="form-control" placeholder="+250 788 000 000">
+          </div>
+
+          <div class="form-group">
+            <label for="signupOrg">Organisation / Company <span style="color:var(--gray-400);font-weight:400">(optional)</span></label>
+            <input type="text" id="signupOrg" class="form-control" placeholder="e.g. Acme Corp">
+          </div>
+
+          <div class="form-group">
+            <label for="signupTitle">Job Title <span style="color:var(--gray-400);font-weight:400">(optional)</span></label>
+            <input type="text" id="signupTitle" class="form-control" placeholder="e.g. Software Engineer">
+          </div>
+
+          <div class="form-group">
+            <label for="signupDiet">Dietary Requirements <span style="color:var(--gray-400);font-weight:400">(optional)</span></label>
+            <select id="signupDiet" class="form-control">
+              <option value="">None / No preference</option>
+              <option value="vegetarian">Vegetarian</option>
+              <option value="vegan">Vegan</option>
+              <option value="halal">Halal</option>
+              <option value="kosher">Kosher</option>
+              <option value="gluten-free">Gluten-free</option>
+              <option value="other">Other (specify in notes)</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="signupNotes">Additional Notes <span style="color:var(--gray-400);font-weight:400">(optional)</span></label>
+            <textarea id="signupNotes" class="form-control" rows="2" placeholder="Accessibility needs, special requests..."></textarea>
+          </div>
+
+          <div class="form-group" style="display:flex;align-items:flex-start;gap:0.5rem;margin-bottom:1.25rem">
+            <input type="checkbox" id="signupConsent" style="margin-top:3px;accent-color:var(--primary)">
+            <label for="signupConsent" style="font-size:0.825rem;color:var(--gray-600);font-weight:400;cursor:pointer">
+              I agree to be contacted by the event organisers with updates and relevant information about this event.
+            </label>
+          </div>
+
+          <button onclick="handleSignup()" id="signupBtn" class="btn btn-primary btn-full btn-lg">
+            ${isFull ? '⏳ Join Waitlist' : '🎟️ Register Now — It\'s Free'}
+          </button>
+          <p style="text-align:center;font-size:0.78rem;color:var(--gray-400);margin-top:0.75rem">
+            You can cancel your registration at any time from My Registrations.
+          </p>
+        </div>`;
+    }
+
+    async function handleSignup() {
+      const btn = document.getElementById('signupBtn');
+      const msgEl = document.getElementById('signupMsg');
+      msgEl.innerHTML = '';
+
+      // Validate consent
+      if (!document.getElementById('signupConsent').checked) {
+        msgEl.innerHTML = `<div class="alert alert-error">Please agree to the consent checkbox to continue.</div>`;
+        return;
+      }
+
+      UI.setLoading(btn, true);
+
+      const diet = document.getElementById('signupDiet').value;
+      const org = document.getElementById('signupOrg').value.trim();
+      const title = document.getElementById('signupTitle').value.trim();
+      const notesRaw = document.getElementById('signupNotes').value.trim();
+
+      // Combine extra fields into notes
+      const extraParts = [];
+      if (org) extraParts.push(`Organisation: ${org}`);
+      if (title) extraParts.push(`Title: ${title}`);
+      if (diet) extraParts.push(`Dietary: ${diet}`);
+      if (notesRaw) extraParts.push(notesRaw);
+
+      try {
+        const res = await api.post(`/events/${eventId}/signup`, {
+          phone: document.getElementById('signupPhone')?.value.trim(),
+          notes: extraParts.join(' | '),
+        });
+
+        const signup = res.data.signup;
+        const message = res.data.message;
+
+        document.getElementById('signupCard').innerHTML = `
+          <div class="card-body" style="text-align:center;padding:2rem">
+            <div style="font-size:3rem;margin-bottom:1rem">${signup.status === 'waitlisted' ? '⏳' : '🎉'}</div>
+            <h3 style="margin-bottom:0.5rem">${signup.status === 'waitlisted' ? 'On Waitlist!' : 'Registered!'}</h3>
+            <p style="color:var(--gray-400);font-size:0.9rem">${message}</p>
+            <a href="my-signups.html" class="btn btn-outline btn-sm" style="margin-top:1rem">View My Registrations</a>
+          </div>`;
+
+        UI.showToast(message);
+      } catch (err) {
+        msgEl.innerHTML = `<div class="alert alert-error">${err.message}</div>`;
+        UI.setLoading(btn, false);
+      }
+    }
+
+    function showTab(tab, btnEl) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      document.getElementById(`tab-${tab}`).classList.add('active');
+      btnEl.classList.add('active');
+    }
+  </script>
+</body>
+</html>

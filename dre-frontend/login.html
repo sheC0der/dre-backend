@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login — DRE Events</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <nav id="mainNav"></nav>
+
+  <div class="auth-page">
+    <div class="auth-card">
+      <h1 class="auth-title">Welcome back 👋</h1>
+      <p class="auth-subtitle">Sign in to your account to continue</p>
+
+      <div id="errorMsg"></div>
+
+      <form id="loginForm">
+        <div class="form-group">
+          <label for="email">Email address</label>
+          <input type="email" id="email" class="form-control" placeholder="you@example.com" required>
+        </div>
+        <div class="form-group">
+          <label for="password">Password</label>
+          <input type="password" id="password" class="form-control" placeholder="••••••••" required>
+        </div>
+        <button type="submit" id="loginBtn" class="btn btn-primary btn-full btn-lg">Sign In</button>
+      </form>
+
+      <p style="text-align:center;margin-top:1.5rem;color:var(--gray-400);font-size:0.9rem">
+        Don't have an account? <a href="register.html">Create one</a>
+      </p>
+
+      <div class="alert alert-info" style="margin-top:1.5rem;font-size:0.8rem">
+        <strong>Demo accounts:</strong><br>
+        Admin: admin@dre.com / Admin1234<br>
+        Organiser: organiser@dre.com / Organiser1234<br>
+        Attendee: alice@example.com / Alice1234
+      </div>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      renderNav();
+      if (Auth.isLoggedIn()) window.location.href = 'index.html';
+    });
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('loginBtn');
+      const errorMsg = document.getElementById('errorMsg');
+      errorMsg.innerHTML = '';
+
+      UI.setLoading(btn, true);
+
+      try {
+        const res = await api.post('/auth/login', {
+          email: document.getElementById('email').value.trim(),
+          password: document.getElementById('password').value,
+        });
+
+        Auth.setSession(res.data);
+        UI.showToast(`Welcome back, ${res.data.user.firstName}!`);
+
+        const redirect = new URLSearchParams(window.location.search).get('redirect');
+        window.location.href = redirect || 'index.html';
+      } catch (err) {
+        errorMsg.innerHTML = `<div class="alert alert-error">${err.message || 'Login failed. Please try again.'}</div>`;
+        UI.setLoading(btn, false);
+      }
+    });
+  </script>
+</body>
+</html>

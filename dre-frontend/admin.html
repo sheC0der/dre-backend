@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Dashboard — DRE Events</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <nav id="mainNav"></nav>
+
+  <div class="container">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Admin Dashboard</h1>
+        <p class="page-subtitle">Manage events, attendees, and users</p>
+      </div>
+      <a href="create.html" class="btn btn-primary">+ Create Event</a>
+    </div>
+
+    <!-- Stats -->
+    <div class="stats-grid" id="statsGrid">
+      <div class="stat-card"><div class="stat-label">Loading...</div></div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="tab-bar">
+      <button class="tab-btn active" onclick="switchTab('signups', this)">📋 All Signups</button>
+      <button class="tab-btn" onclick="switchTab('users', this)">👥 Users</button>
+      <button class="tab-btn" onclick="switchTab('upcoming', this)">📅 Upcoming Events</button>
+    </div>
+
+    <!-- Signups Tab -->
+    <div id="tab-signups" class="tab-panel active">
+      <div class="filter-bar">
+        <select id="signupEventFilter" class="form-control" onchange="loadSignups(1)">
+          <option value="">All Events</option>
+        </select>
+        <select id="signupStatusFilter" class="form-control" onchange="loadSignups(1)">
+          <option value="">All Statuses</option>
+          <option value="confirmed">Confirmed</option>
+          <option value="waitlisted">Waitlisted</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </div>
+      <div id="signupsTable"></div>
+      <div id="signupsPagination"></div>
+    </div>
+
+    <!-- Users Tab -->
+    <div id="tab-users" class="tab-panel">
+      <div class="filter-bar">
+        <input type="text" id="userSearch" class="form-control" placeholder="Search by name or email" oninput="debounce(() => loadUsers(1), 400)()">
+        <select id="userRoleFilter" class="form-control" onchange="loadUsers(1)">
+          <option value="">All Roles</option>
+          <option value="admin">Admin</option>
+          <option value="organiser">Organiser</option>
+          <option value="attendee">Attendee</option>
+        </select>
+      </div>
+      <div id="usersTable"></div>
+      <div id="usersPagination"></div>
+    </div>
+
+    <!-- Upcoming Events Tab -->
+    <div id="tab-upcoming" class="tab-panel">
+      <div id="upcomingEvents"></div>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', async () => {
+      renderNav();
+      if (!requireAuth()) return;
+      if (!requireAdmin()) return;
+
+      await loadStats();
+      await loadSignups(1);
+      await populateEventFilter();
+    });
+
+    // ===== STATS =====
+    async function loadStats() {
+      try {
+        const res = await api.get('/admin/stats');
+        const { stats, upcomingEvents, recentSignups } = res.data;
+
+        document.getElementById('statsGrid').innerHTML = `
+          <div class="stat-card">
+            <div class="stat-label">Total Events</div>
+            <div class="stat-value">${stats.events.total}</div>
+            <div class="stat-sub">${stats.events.published} published</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Total Users</div>
+            <div class="stat-value">${stats.users.total}</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Total Signups</div>
+            <div class="stat-value">${stats.signups.total}</div>
+            <div class="stat-sub">${stats.signups.confirmed} confirmed · ${stats.signups.waitlisted} waitlisted</div>
+          </div>`;
+
+        // Populate upcoming events tab
+        document.getElementById('upcomingEvents').innerHTML = upcomingEvents.length
+          ? `<div class="table-wrapper">
+              <table>
+                <thead><tr><th>Event</th><th>Date</th><th>Venue</th><th>Capacity</th><th>Actions</th></tr></thead>
+                <tbody>
+                  ${upcomingEvents.map(e => `
+                    <tr>
+                      <td><strong>${e.name}</strong></td>
+                      <td>${UI.formatDate(e.startDate)}</td>
+                      <td>${e.venue.city}</td>
+                      <td>${e.capacity}</td>
+                      <td>
+                        <a href="event.html?id=${e._id}" class="btn btn-ghost btn-sm">View</a>
+                        <a href="create.html?edit=${e._id}" class="btn btn-outline btn-sm">Edit</a>
+                      </td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>`
+          : '<div class="empty-state"><div class="empty-state-icon">📭</div><h3>No upcoming events</h3></div>';
+      } catch (err) {
+        document.getElementById('statsGrid').innerHTML = `<div class="alert alert-error">Failed to load stats: ${err.message}</div>`;
+      }
+    }
+
+    // ===== SIGNUPS =====
+    async function loadSignups(page = 1) {
+      const container = document.getElementById('signupsTable');
+      container.innerHTML = '<p style="color:var(--gray-400)">Loading...</p>';
+
+      try {
+        const eventId = document.getElementById('signupEventFilter').value;
+        const status = document.getElementById('signupStatusFilter').value;
+        const params = new URLSearchParams({ page, limit: 15 });
+        if (eventId) params.append('eventId', eventId);
+        if (status) params.append('status', status);
+
+        const res = await api.get(`/admin/signups?${params}`);
+        const signups = res.data;
+        const meta = res.meta;
+
+        if (!signups.length) {
+          container.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📭</div><h3>No signups found</h3></div>';
+          document.getElementById('signupsPagination').innerHTML = '';
+          return;
+        }
+
+        container.innerHTML = `
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th>Attendee</th>
+                  <th>Email</th>
+                  <th>Event</th>
+                  <th>Status</th>
+                  <th>Registered</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${signups.map(s => `
+                  <tr>
+                    <td><strong>${s.fullName}</strong></td>
+                    <td>${s.email}</td>
+                    <td>${s.event?.name || 'N/A'}</td>
+                    <td><span class="badge badge-${s.status}">${s.status}</span></td>
+                    <td>${UI.formatDate(s.createdAt)}</td>
+                    <td>
+                      <select onchange="updateSignupStatus('${s._id}', this.value, this)" class="form-control" style="padding:0.25rem 0.5rem;font-size:0.8rem;width:auto">
+                        <option value="confirmed" ${s.status === 'confirmed' ? 'selected' : ''}>Confirmed</option>
+                        <option value="waitlisted" ${s.status === 'waitlisted' ? 'selected' : ''}>Waitlisted</option>
+                        <option value="cancelled" ${s.status === 'cancelled' ? 'selected' : ''}>Cancelled</option>
+                      </select>
+                    </td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>`;
+
+        document.getElementById('signupsPagination').innerHTML = meta.totalPages > 1
+          ? `<div class="pagination">
+              <button class="page-btn" onclick="loadSignups(${meta.page - 1})" ${!meta.hasPrevPage ? 'disabled' : ''}>← Prev</button>
+              <span style="color:var(--gray-400);font-size:0.875rem">Page ${meta.page} of ${meta.totalPages} · ${meta.total} total</span>
+              <button class="page-btn" onclick="loadSignups(${meta.page + 1})" ${!meta.hasNextPage ? 'disabled' : ''}>Next →</button>
+            </div>` : '';
+      } catch (err) {
+        container.innerHTML = `<div class="alert alert-error">Failed to load signups: ${err.message}</div>`;
+      }
+    }
+
+    async function updateSignupStatus(signupId, status, selectEl) {
+      try {
+        await api.patch(`/admin/signups/${signupId}`, { status });
+        UI.showToast(`Status updated to ${status}`);
+        // Re-render the badge in the row
+        const row = selectEl.closest('tr');
+        row.querySelector('.badge').className = `badge badge-${status}`;
+        row.querySelector('.badge').textContent = status;
+      } catch (err) {
+        UI.showToast(`Failed: ${err.message}`, 'error');
+        loadSignups();
+      }
+    }
+
+    async function populateEventFilter() {
+      try {
+        const res = await api.get('/events?limit=100&status=published');
+        const select = document.getElementById('signupEventFilter');
+        res.data.forEach(e => {
+          const opt = document.createElement('option');
+          opt.value = e._id;
+          opt.textContent = e.name;
+          select.appendChild(opt);
+        });
+      } catch (_) {}
+    }
+
+    // ===== USERS =====
+    async function loadUsers(page = 1) {
+      const container = document.getElementById('usersTable');
+      container.innerHTML = '<p style="color:var(--gray-400)">Loading...</p>';
+
+      try {
+        const search = document.getElementById('userSearch').value.trim();
+        const role = document.getElementById('userRoleFilter').value;
+        const params = new URLSearchParams({ page, limit: 15 });
+        if (search) params.append('search', search);
+        if (role) params.append('role', role);
+
+        const res = await api.get(`/admin/users?${params}`);
+        const users = res.data;
+        const meta = res.meta;
+
+        if (!users.length) {
+          container.innerHTML = '<div class="empty-state"><div class="empty-state-icon">👤</div><h3>No users found</h3></div>';
+          return;
+        }
+
+        const currentUserId = Auth.getUser()?.id;
+
+        container.innerHTML = `
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr><th>Name</th><th>Email</th><th>Phone</th><th>Role</th><th>Status</th><th>Joined</th><th>Actions</th></tr>
+              </thead>
+              <tbody>
+                ${users.map(u => `
+                  <tr>
+                    <td><strong>${u.firstName} ${u.lastName}</strong></td>
+                    <td>${u.email}</td>
+                    <td>${u.phone || '—'}</td>
+                    <td><span class="badge badge-${u.role}">${u.role}</span></td>
+                    <td><span style="color:${u.isActive ? 'var(--success)' : 'var(--danger)'};">${u.isActive ? '● Active' : '● Inactive'}</span></td>
+                    <td>${UI.formatDate(u.createdAt)}</td>
+                    <td>
+                      ${u._id !== currentUserId ? `
+                        <select onchange="updateRole('${u._id}', this.value, this)" class="form-control" style="padding:0.25rem 0.5rem;font-size:0.8rem;width:auto;display:inline">
+                          <option value="attendee" ${u.role === 'attendee' ? 'selected' : ''}>Attendee</option>
+                          <option value="organiser" ${u.role === 'organiser' ? 'selected' : ''}>Organiser</option>
+                          <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
+                        </select>
+                        <button onclick="toggleActive('${u._id}', ${u.isActive})" class="btn btn-ghost btn-sm" style="margin-left:0.5rem;color:${u.isActive ? 'var(--danger)' : 'var(--success)'}">
+                          ${u.isActive ? 'Deactivate' : 'Activate'}
+                        </button>
+                      ` : '<span style="color:var(--gray-400);font-size:0.8rem">(You)</span>'}
+                    </td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>`;
+
+        document.getElementById('usersPagination').innerHTML = meta.totalPages > 1
+          ? `<div class="pagination">
+              <button class="page-btn" onclick="loadUsers(${meta.page - 1})" ${!meta.hasPrevPage ? 'disabled' : ''}>← Prev</button>
+              <span style="color:var(--gray-400);font-size:0.875rem">Page ${meta.page} of ${meta.totalPages} · ${meta.total} total</span>
+              <button class="page-btn" onclick="loadUsers(${meta.page + 1})" ${!meta.hasNextPage ? 'disabled' : ''}>Next →</button>
+            </div>` : '';
+      } catch (err) {
+        container.innerHTML = `<div class="alert alert-error">Failed to load users: ${err.message}</div>`;
+      }
+    }
+
+    async function updateRole(userId, role, selectEl) {
+      try {
+        await api.patch(`/admin/users/${userId}/role`, { role });
+        UI.showToast(`Role updated to ${role}`);
+        const row = selectEl.closest('tr');
+        row.querySelector('.badge').className = `badge badge-${role}`;
+        row.querySelector('.badge').textContent = role;
+      } catch (err) {
+        UI.showToast(`Failed: ${err.message}`, 'error');
+        loadUsers();
+      }
+    }
+
+    async function toggleActive(userId, currentState) {
+      const action = currentState ? 'deactivate' : 'activate';
+      if (!confirm(`Are you sure you want to ${action} this user?`)) return;
+      try {
+        await api.patch(`/admin/users/${userId}/toggle-active`);
+        UI.showToast(`User ${action}d successfully`);
+        loadUsers();
+      } catch (err) {
+        UI.showToast(`Failed: ${err.message}`, 'error');
+      }
+    }
+
+    function switchTab(tab, btn) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      document.getElementById(`tab-${tab}`).classList.add('active');
+      btn.classList.add('active');
+
+      if (tab === 'users') loadUsers(1);
+    }
+
+    // Debounce for search input
+    function debounce(fn, delay) {
+      let timer;
+      return function(...args) {
+        clearTimeout(timer);
+        timer = setTimeout(() => fn.apply(this, args), delay);
+      };
+    }
+  </script>
+</body>
+</html>

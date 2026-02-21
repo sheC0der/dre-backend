@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Create Event — DRE Events</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <nav id="mainNav"></nav>
+
+  <div class="container-md">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title" id="pageTitle">Create New Event</h1>
+        <p class="page-subtitle">Fill in the event details below</p>
+      </div>
+      <a href="index.html" class="btn btn-ghost">← Back</a>
+    </div>
+
+    <div id="formMsg"></div>
+
+    <form id="eventForm">
+      <!-- Basic Info -->
+      <div class="card" style="margin-bottom:1.5rem">
+        <div class="card-header"><strong>📋 Basic Information</strong></div>
+        <div class="card-body">
+          <div class="form-group">
+            <label for="name">Event Name *</label>
+            <input type="text" id="name" class="form-control" placeholder="e.g. Annual Tech Summit 2025" required>
+          </div>
+          <div class="form-group">
+            <label for="description">Description *</label>
+            <textarea id="description" class="form-control" rows="4" placeholder="Describe your event..." required></textarea>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="capacity">Capacity *</label>
+              <input type="number" id="capacity" class="form-control" placeholder="e.g. 200" min="1" required>
+            </div>
+            <div class="form-group">
+              <label for="status">Status</label>
+              <select id="status" class="form-control">
+                <option value="draft">Draft</option>
+                <option value="published">Published</option>
+                <option value="cancelled">Cancelled</option>
+                <option value="completed">Completed</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="tags">Tags (comma separated)</label>
+            <input type="text" id="tags" class="form-control" placeholder="e.g. technology, AI, networking">
+          </div>
+        </div>
+      </div>
+
+      <!-- Dates -->
+      <div class="card" style="margin-bottom:1.5rem">
+        <div class="card-header"><strong>📅 Dates & Times</strong></div>
+        <div class="card-body">
+          <div class="form-row">
+            <div class="form-group">
+              <label for="startDate">Start Date & Time *</label>
+              <input type="datetime-local" id="startDate" class="form-control" required>
+            </div>
+            <div class="form-group">
+              <label for="endDate">End Date & Time *</label>
+              <input type="datetime-local" id="endDate" class="form-control" required>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Venue -->
+      <div class="card" style="margin-bottom:1.5rem">
+        <div class="card-header"><strong>📍 Venue</strong></div>
+        <div class="card-body">
+          <div class="form-group">
+            <label for="venueName">Venue Name *</label>
+            <input type="text" id="venueName" class="form-control" placeholder="e.g. Grand Conference Center" required>
+          </div>
+          <div class="form-group">
+            <label for="venueAddress">Address *</label>
+            <input type="text" id="venueAddress" class="form-control" placeholder="123 Main Street" required>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="venueCity">City *</label>
+              <input type="text" id="venueCity" class="form-control" placeholder="New York" required>
+            </div>
+            <div class="form-group">
+              <label for="venueCountry">Country *</label>
+              <input type="text" id="venueCountry" class="form-control" placeholder="USA" required>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="venueMapLink">Google Maps Link (optional)</label>
+            <input type="url" id="venueMapLink" class="form-control" placeholder="https://maps.google.com/...">
+          </div>
+        </div>
+      </div>
+
+      <!-- Program -->
+      <div class="card" style="margin-bottom:1.5rem">
+        <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
+          <strong>🗓️ Program / Agenda</strong>
+          <button type="button" onclick="addProgramItem()" class="btn btn-outline btn-sm">+ Add Item</button>
+        </div>
+        <div class="card-body">
+          <div id="programItems">
+            <p style="color:var(--gray-400);font-size:0.875rem">No program items yet. Click "Add Item" to add agenda items.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Organisers -->
+      <div class="card" style="margin-bottom:1.5rem">
+        <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
+          <strong>👥 Organisers</strong>
+          <button type="button" onclick="addOrganiser()" class="btn btn-outline btn-sm">+ Add Organiser</button>
+        </div>
+        <div class="card-body">
+          <div id="organiserItems">
+            <p style="color:var(--gray-400);font-size:0.875rem">No organisers added yet.</p>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:1rem;justify-content:flex-end;margin-bottom:3rem">
+        <a href="index.html" class="btn btn-ghost">Cancel</a>
+        <button type="submit" id="submitBtn" class="btn btn-primary btn-lg">Create Event</button>
+      </div>
+    </form>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script>
+    const editId = new URLSearchParams(window.location.search).get('edit');
+    let programCount = 0;
+    let organiserCount = 0;
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      renderNav();
+      if (!requireAuth()) return;
+      if (!requireAdmin()) return;
+
+      if (editId) {
+        document.getElementById('pageTitle').textContent = 'Edit Event';
+        document.getElementById('submitBtn').textContent = 'Update Event';
+        document.title = 'Edit Event — DRE Events';
+        await loadEventForEdit();
+      }
+    });
+
+    async function loadEventForEdit() {
+      try {
+        const res = await api.get(`/events/${editId}`);
+        const e = res.data;
+
+        document.getElementById('name').value = e.name;
+        document.getElementById('description').value = e.description;
+        document.getElementById('capacity').value = e.capacity;
+        document.getElementById('status').value = e.status;
+        document.getElementById('tags').value = (e.tags || []).join(', ');
+        document.getElementById('startDate').value = toLocalDatetime(e.startDate);
+        document.getElementById('endDate').value = toLocalDatetime(e.endDate);
+        document.getElementById('venueName').value = e.venue.name;
+        document.getElementById('venueAddress').value = e.venue.address;
+        document.getElementById('venueCity').value = e.venue.city;
+        document.getElementById('venueCountry').value = e.venue.country;
+        document.getElementById('venueMapLink').value = e.venue.mapLink || '';
+
+        (e.program || []).forEach(p => addProgramItem(p));
+        (e.organisers || []).forEach(o => addOrganiser(o));
+      } catch (err) {
+        document.getElementById('formMsg').innerHTML = `<div class="alert alert-error">Failed to load event: ${err.message}</div>`;
+      }
+    }
+
+    function toLocalDatetime(iso) {
+      const d = new Date(iso);
+      return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    }
+
+    function addProgramItem(data = {}) {
+      const id = programCount++;
+      const container = document.getElementById('programItems');
+      if (id === 0) container.innerHTML = '';
+
+      const div = document.createElement('div');
+      div.id = `prog-${id}`;
+      div.style.cssText = 'border:1px solid var(--gray-200);border-radius:8px;padding:1rem;margin-bottom:0.75rem;background:var(--gray-50)';
+      div.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem">
+          <strong style="font-size:0.875rem;color:var(--gray-600)">Program Item ${id + 1}</strong>
+          <button type="button" onclick="this.closest('[id]').remove()" class="btn btn-ghost btn-sm" style="color:var(--danger)">✕ Remove</button>
+        </div>
+        <div class="form-row">
+          <div class="form-group" style="margin-bottom:0">
+            <label>Time</label>
+            <input type="time" name="prog_time_${id}" class="form-control" value="${data.time || ''}">
+          </div>
+          <div class="form-group" style="margin-bottom:0">
+            <label>Speaker</label>
+            <input type="text" name="prog_speaker_${id}" class="form-control" placeholder="Speaker name" value="${data.speaker || ''}">
+          </div>
+        </div>
+        <div class="form-group" style="margin-top:0.75rem;margin-bottom:0">
+          <label>Title *</label>
+          <input type="text" name="prog_title_${id}" class="form-control" placeholder="e.g. Opening Keynote" value="${data.title || ''}" required>
+        </div>`;
+      container.appendChild(div);
+    }
+
+    function addOrganiser(data = {}) {
+      const id = organiserCount++;
+      const container = document.getElementById('organiserItems');
+      if (id === 0) container.innerHTML = '';
+
+      const div = document.createElement('div');
+      div.style.cssText = 'border:1px solid var(--gray-200);border-radius:8px;padding:1rem;margin-bottom:0.75rem;background:var(--gray-50)';
+      div.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem">
+          <strong style="font-size:0.875rem;color:var(--gray-600)">Organiser ${id + 1}</strong>
+          <button type="button" onclick="this.closest('div').remove()" class="btn btn-ghost btn-sm" style="color:var(--danger)">✕ Remove</button>
+        </div>
+        <div class="form-row">
+          <div class="form-group" style="margin-bottom:0">
+            <label>Name *</label>
+            <input type="text" name="org_name_${id}" class="form-control" placeholder="Full name" value="${data.name || ''}">
+          </div>
+          <div class="form-group" style="margin-bottom:0">
+            <label>Role</label>
+            <input type="text" name="org_role_${id}" class="form-control" placeholder="e.g. Lead Organiser" value="${data.role || ''}">
+          </div>
+        </div>
+        <div class="form-row" style="margin-top:0.75rem">
+          <div class="form-group" style="margin-bottom:0">
+            <label>Email *</label>
+            <input type="email" name="org_email_${id}" class="form-control" placeholder="email@example.com" value="${data.email || ''}">
+          </div>
+          <div class="form-group" style="margin-bottom:0">
+            <label>Phone</label>
+            <input type="tel" name="org_phone_${id}" class="form-control" placeholder="+1 234 567 8900" value="${data.phone || ''}">
+          </div>
+        </div>`;
+      container.appendChild(div);
+    }
+
+    function collectProgram() {
+      const items = [];
+      document.querySelectorAll('[name^="prog_title_"]').forEach(el => {
+        const id = el.name.replace('prog_title_', '');
+        const title = el.value.trim();
+        if (!title) return;
+        items.push({
+          time: document.querySelector(`[name="prog_time_${id}"]`)?.value || '',
+          title,
+          speaker: document.querySelector(`[name="prog_speaker_${id}"]`)?.value.trim() || '',
+        });
+      });
+      return items;
+    }
+
+    function collectOrganisers() {
+      const items = [];
+      document.querySelectorAll('[name^="org_name_"]').forEach(el => {
+        const id = el.name.replace('org_name_', '');
+        const name = el.value.trim();
+        if (!name) return;
+        items.push({
+          name,
+          role: document.querySelector(`[name="org_role_${id}"]`)?.value.trim() || 'Organiser',
+          email: document.querySelector(`[name="org_email_${id}"]`)?.value.trim() || '',
+          phone: document.querySelector(`[name="org_phone_${id}"]`)?.value.trim() || '',
+        });
+      });
+      return items;
+    }
+
+    document.getElementById('eventForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('submitBtn');
+      const msgEl = document.getElementById('formMsg');
+      msgEl.innerHTML = '';
+      UI.setLoading(btn, true);
+
+      const tagsRaw = document.getElementById('tags').value.trim();
+      const payload = {
+        name: document.getElementById('name').value.trim(),
+        description: document.getElementById('description').value.trim(),
+        capacity: parseInt(document.getElementById('capacity').value),
+        status: document.getElementById('status').value,
+        tags: tagsRaw ? tagsRaw.split(',').map(t => t.trim()).filter(Boolean) : [],
+        startDate: new Date(document.getElementById('startDate').value).toISOString(),
+        endDate: new Date(document.getElementById('endDate').value).toISOString(),
+        venue: {
+          name: document.getElementById('venueName').value.trim(),
+          address: document.getElementById('venueAddress').value.trim(),
+          city: document.getElementById('venueCity').value.trim(),
+          country: document.getElementById('venueCountry').value.trim(),
+          mapLink: document.getElementById('venueMapLink').value.trim(),
+        },
+        program: collectProgram(),
+        organisers: collectOrganisers(),
+      };
+
+      try {
+        let res;
+        if (editId) {
+          res = await api.put(`/events/${editId}`, payload);
+          UI.showToast('Event updated successfully!');
+        } else {
+          res = await api.post('/events', payload);
+          UI.showToast('Event created successfully!');
+        }
+        window.location.href = `event.html?id=${res.data._id}`;
+      } catch (err) {
+        const details = err.details ? err.details.map(d => `<li>${d.message}</li>`).join('') : '';
+        msgEl.innerHTML = `<div class="alert alert-error">${err.message}${details ? `<ul style="margin-top:0.5rem;padding-left:1rem">${details}</ul>` : ''}</div>`;
+        window.scrollTo(0, 0);
+        UI.setLoading(btn, false);
+      }
+    });
+  </script>
+</body>
+</html>
